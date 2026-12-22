@@ -1,22 +1,27 @@
 # 🌤️ Weather Dashboard
 
-A React + Vite weather app that lets you search any city and see its current
-temperature, humidity, wind speed, and condition, powered by the
-OpenWeatherMap API.
+A React + Vite weather app: current conditions, a 5-day forecast and air
+quality for any city, powered by the OpenWeatherMap API.
 
 ## Features
 
-- 🌍 Search weather by city name
+- 🌍 City search with suggestions, so you can tell London, UK from London, Canada
 - 📍 "Use my location" (browser geolocation)
-- 🌡️ Temperature, feels-like, humidity, and wind speed
-- ☁️ Weather condition with icon
-- 🌙 Dark mode toggle
-- ⭐ Save favorite cities (stored in your browser)
-- ⏳ Loading and error states
+- 📈 24-hour temperature chart, with night hours shaded
+- 📅 5-day forecast. Pick a day to see it in the chart
+- ☔ A one-line rain outlook for the next 24 hours
+- 💨 Air quality, humidity, wind, pressure, visibility, sunrise and sunset
+- 🎨 Background that follows the sky in that city: day, dusk, night, cloud or rain
+- 🌡️ °C / °F switch
+- 🌙 Light and dark themes, starting with your system's setting
+- ⭐ Saved cities. Your last city, units and theme are remembered too
+- ♿ Works with a keyboard and screen readers, and on phones
 
 ## Getting Started
 
 ### 1. Install dependencies
+
+You need Node.js 22.12 or newer.
 
 ```bash
 npm install
@@ -50,22 +55,32 @@ npm run dev
 
 Open the URL shown in your terminal (usually http://localhost:5173).
 
+## Running the tests
+
+```bash
+npm test
+```
+
+The tests use sample responses, so they don't need an API key.
+
 ## Project Structure
 
 ```
 weather-dashboard/
 ├── src/
-│   ├── components/
-│   │   ├── SearchBar.jsx    # Input + search/location buttons
-│   │   ├── WeatherCard.jsx  # Displays the weather result
-│   │   ├── Loading.jsx      # Spinner shown while fetching
-│   │   └── Error.jsx        # Friendly error message
-│   ├── App.jsx              # Main app logic and state
-│   ├── App.css              # Styling
-│   ├── main.jsx             # React entry point
-│   └── api.js                # OpenWeatherMap API calls
-├── package.json
-└── README.md
+│   ├── components/              # What you see on the page
+│   ├── hooks/
+│   │   ├── useWeather.js        # Loading, errors, cancelling, refreshing
+│   │   └── useSetting.js        # State that is remembered between visits
+│   ├── lib/
+│   │   ├── weather.js           # Turns API data into what the page shows
+│   │   ├── geolocation.js       # Browser location, with clear errors
+│   │   └── storage.js           # Safe reading and writing of saved data
+│   ├── test/                    # Tests and sample API responses
+│   ├── api.js                   # OpenWeatherMap API calls
+│   ├── App.jsx                  # Puts it all together
+│   └── App.css                  # Styling
+└── index.html
 ```
 
 ## Building for Production
@@ -77,9 +92,20 @@ npm run build
 This creates an optimized `dist/` folder you can deploy to Vercel, Netlify,
 GitHub Pages, or any static host.
 
+### Before you deploy
+
+Keeping the key in `.env` keeps it out of GitHub, but Vite copies it into the
+built site, where any visitor can find it. For a public site, use a separate
+free key that you can replace, or move the API calls into a small serverless
+function that holds the key.
+
+On GitHub Pages, also set `base: '/weather-dashboard/'` in `vite.config.js`.
+
 ## Tech Stack
 
 - React 18
 - Vite
 - Axios
-- OpenWeatherMap Current Weather API
+- Vitest and Testing Library
+- OpenWeatherMap: Current Weather, 5 Day / 3 Hour Forecast, Air Pollution and
+  Geocoding APIs (all on the free plan)
