@@ -1,128 +1,152 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useLayoutEffect, useState } from 'react'
 import SearchBar from './components/SearchBar.jsx'
-import WeatherCard from './components/WeatherCard.jsx'
+import Favorites from './components/Favorites.jsx'
+import SkyPanel from './components/SkyPanel.jsx'
+import DailyForecast from './components/DailyForecast.jsx'
+import Details from './components/Details.jsx'
 import Loading from './components/Loading.jsx'
-import ErrorMessage from './components/Error.jsx'
-import { getWeatherByCity, getWeatherByCoords } from './api.js'
+import ErrorMessage from './components/ErrorMessage.jsx'
+import SetupHelp from './components/SetupHelp.jsx'
+import Icon from './components/Icon.jsx'
+import { findPlace, findPlaceAt, hasApiKey } from './api.js'
+import { useSetting } from './hooks/useSetting.js'
+import { useWeather } from './hooks/useWeather.js'
+import { getPosition } from './lib/geolocation.js'
+import { readFavorites, writeFavorites } from './lib/storage.js'
+import { createPlace, formatTemp } from './lib/weather.js'
 
-const FAVORITES_KEY = 'weather-dashboard-favorites'
+const DEFAULT_PLACE = createPlace({ name: 'Kuala Lumpur', country: 'MY', lat: 3.15, lon: 101.69 })
+
+const prefersDark = () => window.matchMedia?.('(prefers-color-scheme: dark)').matches ?? false
 
 export default function App() {
-  const [weather, setWeather] = useState(null)
-  const [loading, setLoading] = useState(false)
-  const [error, setError] = useState(null)
-  const [darkMode, setDarkMode] = useState(false)
-  const [favorites, setFavorites] = useState(() => {
-    const saved = localStorage.getItem(FAVORITES_KEY)
-    return saved ? JSON.parse(saved) : []
-  })
+  const [theme, setTheme] = useSetting('theme', prefersDark() ? 'dark' : 'light')
+  const [units, setUnits] = useSetting('units', 'metric')
+  const [lastPlace, setLastPlace] = useSetting('last-place', DEFAULT_PLACE)
+  const [favorites, setFavorites] = useState(readFavorites)
+  const [selectedDay, setSelectedDay] = useState(null)
+  const { report, error, loading, load, refresh } = useWeather()
 
-  // Load a default city once, when the app first mounts.
+  useEffect(() => writeFavorites(favorites), [favorites])
+
+  useLayoutEffect(() => {
+    document.documentElement.dataset.theme = theme
+  }, [theme])
+
+  // Open on the last place viewed. Runs once, when the app first mounts.
   useEffect(() => {
-    handleSearch('Kuala Lumpur')
+    if (hasApiKey) load(async () => lastPlace)
   }, [])
 
-  // Keep favorites in sync with localStorage whenever they change.
   useEffect(() => {
-    localStorage.setItem(FAVORITES_KEY, JSON.stringify(favorites))
-  }, [favorites])
+    if (!report) return
+    setLastPlace(report.place)
+    document.title = `${formatTemp(report.now.temp, units)} ${report.place.name} | Weather Dashboard`
+  }, [report, units])
 
-  async function handleSearch(city) {
-    setLoading(true)
-    setError(null)
-    try {
-      const data = await getWeatherByCity(city)
-      setWeather(data)
-    } catch (err) {
-      setError(err.message)
-      setWeather(null)
-    } finally {
-      setLoading(false)
-    }
-  }
+  const placeId = report?.place.id
+  useEffect(() => setSelectedDay(null), [placeId])
 
   function handleUseLocation() {
-    if (!navigator.geolocation) {
-      setError('Geolocation is not supported by your browser.')
+    load(async (signal) => {
+      const { latitude, longitude } = await getPosition()
+      return findPlaceAt(latitude, longitude, signal)
+    })
+  }
+
+  async function handleOpenFavorite(favorite) {
+    if (!favorite.needsLookup) {
+      load(async () => favorite)
       return
     }
-    setLoading(true)
-    setError(null)
-    navigator.geolocation.getCurrentPosition(
-      async (position) => {
-        try {
-          const data = await getWeatherByCoords(
-            position.coords.latitude,
-            position.coords.longitude
-          )
-          setWeather(data)
-        } catch (err) {
-          setError(err.message)
-        } finally {
-          setLoading(false)
-        }
-      },
-      () => {
-        setError('Permission denied. Enable location access and try again.')
-        setLoading(false)
-      }
-    )
+    const found = await load((signal) => findPlace(favorite.name, signal))
+    if (!found) return
+    setFavorites((all) => [
+      ...new Map(
+        all
+          .map((item) => (item.id === favorite.id ? found.place : item))
+          .map((item) => [item.id, item]),
+      ).values(),
+    ])
   }
+
+  const isFavorite = favorites.some((item) => item.id === placeId)
 
   function toggleFavorite() {
-    if (!weather) return
-    setFavorites((prev) =>
-      prev.includes(weather.name)
-        ? prev.filter((c) => c !== weather.name)
-        : [...prev, weather.name]
+    setFavorites((all) =>
+      isFavorite ? all.filter((item) => item.id !== placeId) : [...all, report.place],
     )
   }
 
-  const isFavorite = weather && favorites.includes(weather.name)
-
   return (
-    <div className={`app ${darkMode ? 'dark' : ''}`}>
-      <div className="app-shell">
-        <header className="app-header">
-          <h1>Weather Dashboard</h1>
-          <button
-            className="theme-toggle"
-            onClick={() => setDarkMode((d) => !d)}
-            title="Toggle dark mode"
-          >
-            {darkMode ? '☀️' : '🌙'}
-          </button>
-        </header>
-
-        <SearchBar onSearch={handleSearch} onUseLocation={handleUseLocation} />
-
-        {favorites.length > 0 && (
-          <div className="favorites">
-            {favorites.map((city) => (
-              <button key={city} className="favorite-chip" onClick={() => handleSearch(city)}>
-                ⭐ {city}
-              </button>
-            ))}
+    <div className="app">
+      <header className="app-header">
+        <h1>Weather Dashboard</h1>
+        <div className="app-settings">
+          <div className="unit-switch" role="group" aria-label="Units">
+            <button aria-pressed={units === 'metric'} aria-label="Celsius" onClick={() => setUnits('metric')}>
+              °C
+            </button>
+            <button aria-pressed={units === 'imperial'} aria-label="Fahrenheit" onClick={() => setUnits('imperial')}>
+              °F
+            </button>
           </div>
-        )}
+          <button
+            className="icon-button"
+            onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
+            aria-label={theme === 'dark' ? 'Use light theme' : 'Use dark theme'}
+            title={theme === 'dark' ? 'Use light theme' : 'Use dark theme'}
+          >
+            <Icon name={theme === 'dark' ? 'sun' : 'moon'} />
+          </button>
+        </div>
+      </header>
 
-        <main className="content">
-          {loading && <Loading />}
-          {!loading && error && <ErrorMessage message={error} />}
-          {!loading && !error && weather && (
-            <>
-              <WeatherCard data={weather} />
-              <button className="favorite-toggle" onClick={toggleFavorite}>
-                {isFavorite ? '★ Remove favorite' : '☆ Add to favorites'}
-              </button>
-            </>
-          )}
-        </main>
+      {!hasApiKey ? (
+        <SetupHelp />
+      ) : (
+        <>
+          <SearchBar
+            onSearch={(query) => load((signal) => findPlace(query, signal))}
+            onSelect={(place) => load(async () => place)}
+            onUseLocation={handleUseLocation}
+          />
+          <Favorites places={favorites} activeId={placeId} onOpen={handleOpenFavorite} />
 
-        <footer className="app-footer">
-          Data from <a href="https://openweathermap.org/" target="_blank" rel="noreferrer">OpenWeatherMap</a>
-        </footer>
-      </div>
+          <main aria-busy={loading}>
+            {error && <ErrorMessage message={error} />}
+            {!report && loading && <Loading />}
+            {report && (
+              <div className={loading ? 'report is-loading' : 'report'}>
+                <SkyPanel
+                  report={report}
+                  units={units}
+                  selectedDay={selectedDay}
+                  onClearDay={() => setSelectedDay(null)}
+                  isFavorite={isFavorite}
+                  onToggleFavorite={toggleFavorite}
+                  onRefresh={refresh}
+                  loading={loading}
+                />
+                <DailyForecast
+                  report={report}
+                  units={units}
+                  selectedDay={selectedDay}
+                  onSelectDay={setSelectedDay}
+                />
+                <Details report={report} units={units} />
+              </div>
+            )}
+          </main>
+        </>
+      )}
+
+      <footer className="app-footer">
+        Weather data from{' '}
+        <a href="https://openweathermap.org/" target="_blank" rel="noreferrer">
+          OpenWeatherMap
+        </a>
+      </footer>
     </div>
   )
 }
